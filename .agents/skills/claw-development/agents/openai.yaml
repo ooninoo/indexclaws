@@ -1,0 +1,3 @@
+interface:
+  display_name: "Claw 开发"
+  short_description: "按 IndexCharm 规范开发爬虫，实现缓存恢复、心跳与数据推送"
