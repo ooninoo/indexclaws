@@ -1,0 +1,5 @@
+.safe-cache/
+*.lock
+safe_foreign_exchange_reserves
+testdata/
+.env
