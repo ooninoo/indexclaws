@@ -1,10 +1,10 @@
 # IndexCharm 平台接口契约
 
-来源：本项目根目录 README.md 的《Claws Standard / 爬虫规范 v1》。本文保留实现所需的接口约束；目标项目提供更新规范时先核对差异。
+来源：IndexCharm 的 `icharm/ClawStandard.md`《Claws Standard / 爬虫规范 v1》。本文保留实现所需的接口约束；目标项目提供更新规范时先核对差异。
 
 ## 认证与心跳
 
-`{base}` 为 `--icharm-baseurl`，默认 `http://127.0.0.1:8999`；`{cid}` 必须是管理页面提供的 CID，不是数据库自增 ID。
+`{base}` 为 `--icharm-baseurl`，默认 `https://www.icharm.me`；`{cid}` 必须是管理页面提供的 CID，不是数据库自增 ID。
 
 平台心跳、collector、LLM 代理均携带：
 
@@ -37,6 +37,21 @@ Claw 运行时每分钟调用 `POST {base}/api/v1/claws/{cid}/heartbeat`，无�
 - 整个请求体最多 2 MiB，即 **2,097,152 字节，包含换行**。按最终发送的 UTF-8 正文字节数计算，不能用字符数代替。超出时由 Claw 分批；单条序列过大时可按对应样本拆成合法对象，或明确报告无法提交，不能截断 JSON 或丢失样本。
 
 成功为 HTTP `201`，响应 `{"ok":true}`；收到成功响应后才标记该批次为已推送。
+
+### 开发调试：VictoriaMetrics 直推
+
+显式提供 `--vm-url` 或环境变量 `VM_URL` 时，向指定 VictoriaMetrics 推送指标，取代平台 collector；该参数默认地址为 `http://127.0.0.1:8428`。默认地址本身不能触发目标切换。dry-run 仍不推送。**VM 直推即使成功，也不得将缓存标记为已推送**，以便后续向 IndexCharm 平台推送。
+
+调用 `POST {VM_URL}/api/v1/import`，使用 `Content-Type: application/json`，正文与平台 collector 相同，为原始 VictoriaMetrics JSON Lines。接口地址、路径和认证方式与平台不同；默认本地开发调试的 VM 不设置访问密码，不发送 Claw Bearer token。
+
+```sh
+curl -X POST "${VM_URL}/api/v1/import" \
+  -H 'Content-Type: application/json' \
+  --data-binary '{"metric":{"__name__":"cpu_usage","host":"node1","cpu":"0"},"values":[45.6,46.7],"timestamps":[1765850000000,1765850010000]}
+{"metric":{"__name__":"memory_usage","host":"node1"},"values":[80.5],"timestamps":[1765850000000]}'
+```
+
+Claws Standard 未指定 VM 直推的成功响应格式；按目标 VictoriaMetrics 的导入接口契约判断请求结果，不要套用平台 HTTP `201`、`{"ok":true}` 或平台错误响应约定。
 
 ## 心跳与 collector 错误
 

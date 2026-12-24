@@ -11,7 +11,7 @@ Go + Colly 抓取外汇管理局栏目、分页和相关详情页，将带有外
 
 ## 开发调试时参数
 
-- icharm-baseurl https://test.icharm.me:3443
+- icharm-baseurl https://www.icharm.me
 - icharm-claw-cid
 - icharm-claw-token
 - llm-baseurl
@@ -31,7 +31,7 @@ go run . --dry-run
 # 检查或手工修改 reserves.jsonl 后，只补推缓存；不抓取、不调用模型。
 export ICHARM_CLAW_CID='管理页面提供的 CID'
 export ICHARM_CLAW_TOKEN='你的 Claw token'
-go run . --push --icharm-baseurl https://test.icharm.me:3443
+go run . --push --icharm-baseurl https://www.icharm.me
 ```
 
 不传 `--dry-run` / `--push` 时，执行抓取、清洗、缓存、推送完整流程。

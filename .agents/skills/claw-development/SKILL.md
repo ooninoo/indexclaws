@@ -15,12 +15,18 @@ description: 根据 IndexCharm Claws Standard 开发、修改或检查 Claw 爬�
 | --- | --- |
 | `--dry-run` | 执行抓取、模型调用和本地缓存写入，不推送数据 |
 | `--push` | 重试推送本地缓存中尚未确认推送的数据 |
-| `--icharm-baseurl` | 平台地址，默认 `http://127.0.0.1:8999` |
+| `--icharm-baseurl` | 平台地址，默认 `https://www.icharm.me` |
 | `--icharm-claw-cid` | 管理页面提供的 Claw CID，不能使用数据库自增 ID |
 | `--icharm-claw-token` | Claw 访问平台的 Bearer token |
-| `--llm-baseurl` | OpenAI 兼容模型接口地址 |
-| `--llm-model` | 模型名称 |
-| `--llm-token` | 模型接口认证 token |
+| `--llm-baseurl` | 开发调试使用的 OpenAI 兼容模型接口地址 |
+| `--llm-model` | 开发调试使用的模型名称 |
+| `--llm-token` | 开发调试使用的模型接口认证 token |
+| `--vm-url` | 开发调试使用的 VictoriaMetrics 地址和端口，默认 `http://127.0.0.1:8428`；提供该配置时，指标改为直推 VictoriaMetrics，取代平台 collector |
+| `--debug` | 开启 debug 级别日志输出 |
+
+除 `--dry-run`、`--push`、`--debug` 外，以上参数都必须支持对应环境变量。`--vm-url` 对应 `VM_URL`；规范未指定其他环境变量名称及其与命令行参数的优先级，沿用项目约定并在运行说明中明确映射与优先级。
+
+区分 `--vm-url` 的默认地址与显式配置（命令行或环境变量 `VM_URL`）：不能仅因存在默认地址就切换到 VictoriaMetrics 直推。该配置替换指标推送目标，不代表自动替换心跳或 LLM 接口；dry-run 在平台推送和 VM 直推模式下均不得推送指标。开发直推使用 `POST {VM_URL}/api/v1/import`，即使推送成功也不得将缓存标记为已推送，须保留后续向平台推送的资格。
 
 已有实现可保留 `--icharm-claw-id` 兼容别名，但值仍是 CID。正式接入前需在平台管理页面注册并取得 CID 和 token；不要把注册操作视为开发任务的默认授权。
 
@@ -30,7 +36,7 @@ description: 根据 IndexCharm Claws Standard 开发、修改或检查 Claw 爬�
 
 - 持久化已抓取 URL，以及每份数据与来源 URL 的关系。
 - 区分抓取成功、清洗成功、待推送、推送确认等阶段，按已有设计表示这些状态即可。
-- 推送前持久化数据，平台确认成功后再标记已推送；失败保留待推送数据、失败原因和重试次数，重启后能继续。
+- 推送前持久化数据，仅平台 collector 确认成功后才标记已推送；开发时 VM 直推成功也不标记。失败保留待推送数据、失败原因和重试次数，重启后能继续。
 - 防止多个进程同时推送同一缓存目录；选择适合现有存储的互斥机制。
 - 明确保留与清理策略，待推送数据不能因过期被静默删除。
 - URL 去重不能永久跳过旧 URL：结合 URL、抓取时间、内容哈希及可用的 ETag / Last-Modified 判断更新，并定义重新抓取周期。
@@ -42,15 +48,16 @@ description: 根据 IndexCharm Claws Standard 开发、修改或检查 Claw 爬�
 
 Claw 运行时每分钟发送心跳。心跳、collector 和平台 LLM 代理统一使用 Claw token；开发阶段的独立模型接口使用 `--llm-*` 配置，勿混用认证信息。
 
-推送使用原始 VictoriaMetrics JSON Lines，按实际编码后的字节数分批。只有被确认成功的批次才能更新为已推送。失败重试保留缓存，采用有界重试或交给后续 `--push`；规范未承诺服务端幂等性，不宣称端到端恰好一次投递。
+推送使用原始 VictoriaMetrics JSON Lines，开发直推与平台推送的数据结构一致，按实际编码后的字节数分批。只有平台 collector 确认成功的批次才能更新为已推送，VM 直推不更新此状态。失败重试保留缓存，采用有界重试或交给后续 `--push`；规范未承诺服务端幂等性，不宣称端到端恰好一次投递。
 
 ## 验证与交付
 
 按本次变更选择验证，优先使用本地假服务或现有测试设施：
 
-- 模式：dry-run 不调用 collector；push 复用待推送缓存。
-- 恢复：失败与重启后可继续补推，成功批次才被确认；并发进程不能同时推送同一缓存。
+- 配置：平台默认地址正确；所需参数均可通过环境变量设置，映射与优先级符合项目约定；debug 开关增加 debug 级别日志。
+- 模式：dry-run 不调用 collector 或向 VM 推送指标；push 复用待推送缓存；未显式配置 VM 时使用平台 collector，显式配置 VM 时仅向 VM 推送指标。
+- 恢复：失败与重启后可继续补推，仅平台成功批次被标记已推送；通过 `--vm-url` 或 `VM_URL` 启用的 VM 直推成功后，缓存仍可向平台补推；并发进程不能同时推送同一缓存。
 - 数据：来源 URL 可追溯，页面更新能够重新处理；数据字段、毫秒时间戳和分批边界满足接口契约。
-- 集成：CID 路径、Bearer 认证、每分钟心跳、成功码与失败处理符合契约。
+- 集成：平台 CID 路径、Bearer 认证、每分钟心跳、成功码与失败处理符合契约；VM 直推使用 `/api/v1/import`、相同 JSON Lines 结构和 `Content-Type: application/json`，默认本地 VM 无密码且不发送 Claw token。
 
 交付时说明变更、运行方式、缓存位置及保留策略、已执行的验证和仍需真实平台验证的部分。不要为了验证默认向真实平台写入数据。
